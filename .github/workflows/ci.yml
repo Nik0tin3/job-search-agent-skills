@@ -1,0 +1,93 @@
+name: CI — PDF Script & Repo Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-windows:
+    name: Validate Skills, Security & PDF Export (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python & install pypdf for ATS verification
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pypdf
+        shell: pwsh
+        run: python -m pip install --upgrade pypdf
+
+      - name: Check no personal files or PDFs are tracked in Git
+        shell: pwsh
+        run: |
+          $tracked = git ls-files
+          $forbidden = $tracked | Where-Object {
+            $_ -match '^(config|Master-Profile|Pre-Screening-Answers)\.md$' -or
+            $_ -match '\.pdf$' -or
+            $_ -match '^(Applications|Companies|Generated-CVs|Skills-Radar)/(?!\.gitkeep$)'
+          }
+          if ($forbidden) {
+            Write-Error "Personal or generated files must not be tracked in Git:`n$($forbidden -join "`n")"
+            exit 1
+          }
+          Write-Host "OK: No personal files or PDFs are tracked in Git."
+
+      - name: Lint PowerShell scripts with PSScriptAnalyzer (Error severity)
+        shell: pwsh
+        run: |
+          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force -ErrorAction Stop
+          $issues = Invoke-ScriptAnalyzer -Path @(
+            ".agents/skills/tailor-cv/scripts/html-to-pdf.ps1",
+            "tests/test-html-to-pdf.ps1"
+          ) -Severity Error
+          if ($issues) {
+            $issues | Format-Table -AutoSize
+            exit 1
+          }
+          Write-Host "OK: Zero PSScriptAnalyzer errors."
+
+      - name: Run automated Windows PDF export, security & repo test suite
+        shell: pwsh
+        run: ./tests/test-html-to-pdf.ps1
+
+  validate-linux:
+    name: Validate Shell Script, Security & PDF Export (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install poppler-utils and shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils shellcheck
+
+      - name: Verify Chromium/Chrome browser availability
+        run: |
+          if command -v google-chrome >/dev/null 2>&1; then
+            google-chrome --version
+          elif command -v chromium-browser >/dev/null 2>&1; then
+            chromium-browser --version
+          else
+            sudo apt-get install -y --no-install-recommends chromium-browser
+            chromium-browser --version
+          fi
+
+      - name: Lint POSIX shell scripts with ShellCheck
+        run: |
+          shellcheck -s sh \
+            .agents/skills/tailor-cv/scripts/html-to-pdf.sh \
+            tests/test-html-to-pdf.sh
+
+      - name: Run automated Linux/macOS POSIX sh PDF export, security & repo test suite
+        run: sh ./tests/test-html-to-pdf.sh

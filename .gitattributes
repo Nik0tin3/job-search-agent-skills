@@ -1,0 +1,15 @@
+# Enforce consistent line endings across Windows, macOS, and Linux
+* text=auto
+
+# Shell scripts must always use Unix LF so macOS/Linux execute them cleanly
+*.sh text eol=lf
+
+# PowerShell scripts and Markdown files
+*.ps1 text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.html text eol=lf
+
+# Binary assets
+*.png binary
+*.pdf binary

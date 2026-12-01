@@ -1,0 +1,41 @@
+# Personal configuration & profile files (copy from *.example.md — never commit!)
+config.md
+Master-Profile.md
+Pre-Screening-Answers.md
+
+# Personal job search data (keep folder structure via .gitkeep)
+Applications/*
+!Applications/.gitkeep
+Companies/*
+!Companies/.gitkeep
+Generated-CVs/*
+!Generated-CVs/.gitkeep
+Skills-Radar/*
+!Skills-Radar/.gitkeep
+
+# Personal documents & intermediate build outputs
+*.pdf
+*.docx
+*.html
+!examples/*.html
+
+# Obsidian local workspace state
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+
+# Secrets, credentials, tokens, and environment files
+.env
+.env.*
+*.key
+*.pem
+*credentials*.json
+*token*.json
+*secret*
+
+# OS & editor metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.tmp
