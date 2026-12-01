@@ -191,6 +191,8 @@ try {
             "CLAUDE.md",
             "LICENSE",
             "SECURITY.md",
+            "setup.ps1",
+            "setup.sh",
             ".gitignore",
             ".gitattributes",
             ".github\workflows\ci.yml",
@@ -268,7 +270,7 @@ try {
         $gitignore = Get-Content -LiteralPath (Join-Path $repoRoot ".gitignore") -Raw -Encoding UTF8
         $requiredIgnores = @(
             "config.md", "Master-Profile.md", "Pre-Screening-Answers.md",
-            "*.pdf", ".env", "*.key", "*.pem", "*credentials*.json", "*token*.json"
+            ".claude/", "*.pdf", ".env", "*.key", "*.pem", "*credentials*.json", "*token*.json"
         )
         foreach ($rule in $requiredIgnores) {
             if ($gitignore -notmatch [regex]::Escape($rule)) {
@@ -302,6 +304,40 @@ try {
                     throw "Disallowed secret/placeholder pattern '$pat' matched in $($tf.FullName)"
                 }
             }
+        }
+    }
+
+    # Test 11: One-command Windows installer (setup.ps1 -Claude) end-to-end & idempotency
+    Invoke-TestCase "11. One-command installer (setup.ps1 -Claude) & non-overwrite safety" {
+        $stageDir = Join-Path $tempDir "setup-stage"
+        New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+        foreach ($item in @("setup.ps1", "config.example.md", "Master-Profile.example.md", "Pre-Screening-Answers.example.md")) {
+            Copy-Item -LiteralPath (Join-Path $repoRoot $item) -Destination (Join-Path $stageDir $item)
+        }
+        Copy-Item -LiteralPath (Join-Path $repoRoot ".agents") -Destination (Join-Path $stageDir ".agents") -Recurse
+        Copy-Item -LiteralPath (Join-Path $repoRoot "examples") -Destination (Join-Path $stageDir "examples") -Recurse
+
+        $setupScript = Join-Path $stageDir "setup.ps1"
+        $setupOut = (& $setupScript -Claude *>&1) | Out-String
+        if ($setupOut -notmatch "Setup Complete!") {
+            throw "setup.ps1 did not complete cleanly:`n$setupOut"
+        }
+        foreach ($expected in @("config.md", "Master-Profile.md", "Pre-Screening-Answers.md", "Generated-CVs\sample-test.pdf", ".claude\skills\tailor-cv\SKILL.md")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $stageDir $expected) -PathType Leaf)) {
+                throw "Expected setup artifact missing: $expected"
+            }
+        }
+
+        # Idempotency / safety: re-running setup.ps1 must NEVER overwrite existing personal config
+        $cfgPath = Join-Path $stageDir "config.md"
+        Add-Content -LiteralPath $cfgPath -Value "`n# USER_CUSTOM_SENTINEL" -Encoding UTF8
+        $rerunOut = (& $setupScript -Claude -SkipTest *>&1) | Out-String
+        $cfgAfter = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8
+        if ($cfgAfter -notmatch "USER_CUSTOM_SENTINEL") {
+            throw "SAFETY FAILURE: setup.ps1 overwrote existing config.md on re-run!"
+        }
+        if ($rerunOut -notmatch "\[SKIP\] config\.md already exists") {
+            throw "Expected [SKIP] notice on second setup.ps1 run."
         }
     }
 }

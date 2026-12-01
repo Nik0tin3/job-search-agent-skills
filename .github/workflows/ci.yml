@@ -47,6 +47,7 @@ jobs:
         run: |
           Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force -ErrorAction Stop
           $issues = @(
+            "setup.ps1",
             ".agents/skills/tailor-cv/scripts/html-to-pdf.ps1",
             "tests/test-html-to-pdf.ps1"
           ) | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Severity Error }
@@ -86,6 +87,7 @@ jobs:
       - name: Lint POSIX shell scripts with ShellCheck
         run: |
           shellcheck -s sh \
+            setup.sh \
             .agents/skills/tailor-cv/scripts/html-to-pdf.sh \
             tests/test-html-to-pdf.sh
 

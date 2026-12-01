@@ -150,7 +150,7 @@ T8="8. POSIX sh syntax check & Unix LF line endings on all .sh scripts"
 printf 'RUN  %s\n' "$T8"
 T8_OK=1
 T8_ERR=""
-for shfile in "$PDF_SCRIPT" "${REPO_ROOT}/tests/test-html-to-pdf.sh"; do
+for shfile in "$PDF_SCRIPT" "${REPO_ROOT}/setup.sh" "${REPO_ROOT}/tests/test-html-to-pdf.sh"; do
   if ! sh -n "$shfile" 2>/dev/null; then
     T8_OK=0
     T8_ERR="Syntax error in $shfile"
@@ -179,6 +179,8 @@ for rel in \
   "CLAUDE.md" \
   "LICENSE" \
   "SECURITY.md" \
+  "setup.ps1" \
+  "setup.sh" \
   ".gitignore" \
   ".gitattributes" \
   ".github/workflows/ci.yml" \
@@ -231,7 +233,7 @@ T10="10. Security & privacy hygiene (.gitignore, CI permissions, sandbox & secre
 printf 'RUN  %s\n' "$T10"
 T10_OK=1
 T10_ERR=""
-for rule in "config.md" "Master-Profile.md" "Pre-Screening-Answers.md" "*.pdf" ".env" "*.key" "*.pem"; do
+for rule in "config.md" "Master-Profile.md" "Pre-Screening-Answers.md" ".claude/" "*.pdf" ".env" "*.key" "*.pem"; do
   if ! grep -Fq -- "$rule" "${REPO_ROOT}/.gitignore"; then
     T10_OK=0
     T10_ERR="Missing mandatory pattern '$rule' in .gitignore"
@@ -277,6 +279,56 @@ if [ "$T10_OK" -eq 1 ]; then
   pass_test "$T10"
 else
   fail_test "$T10" "$T10_ERR"
+fi
+
+# Test 11: One-command POSIX installer (setup.sh --claude) end-to-end & non-overwrite safety
+T11="11. One-command installer (setup.sh --claude) & non-overwrite safety"
+printf 'RUN  %s\n' "$T11"
+T11_OK=1
+T11_ERR=""
+STAGE_DIR="${TEMP_DIR}/setup-stage"
+mkdir -p "$STAGE_DIR"
+cp "${REPO_ROOT}/setup.sh" \
+   "${REPO_ROOT}/config.example.md" \
+   "${REPO_ROOT}/Master-Profile.example.md" \
+   "${REPO_ROOT}/Pre-Screening-Answers.example.md" \
+   "$STAGE_DIR/"
+cp -R "${REPO_ROOT}/.agents" "$STAGE_DIR/.agents"
+cp -R "${REPO_ROOT}/examples" "$STAGE_DIR/examples"
+
+if ! OUT11=$(sh "${STAGE_DIR}/setup.sh" --claude 2>&1); then
+  T11_OK=0
+  T11_ERR="setup.sh --claude failed: $OUT11"
+fi
+
+if [ "$T11_OK" -eq 1 ]; then
+  for exp in "config.md" "Master-Profile.md" "Pre-Screening-Answers.md" "Generated-CVs/sample-test.pdf" ".claude/skills/tailor-cv/SKILL.md"; do
+    if [ ! -f "${STAGE_DIR}/${exp}" ]; then
+      T11_OK=0
+      T11_ERR="Expected setup artifact missing: $exp"
+      break
+    fi
+  done
+fi
+
+if [ "$T11_OK" -eq 1 ]; then
+  printf '\n# USER_CUSTOM_SENTINEL\n' >> "${STAGE_DIR}/config.md"
+  if ! OUT11_RERUN=$(sh "${STAGE_DIR}/setup.sh" --claude --skip-test 2>&1); then
+    T11_OK=0
+    T11_ERR="setup.sh second run failed: $OUT11_RERUN"
+  elif ! grep -Fq 'USER_CUSTOM_SENTINEL' "${STAGE_DIR}/config.md"; then
+    T11_OK=0
+    T11_ERR="SAFETY FAILURE: setup.sh overwrote existing config.md on re-run!"
+  elif ! printf '%s\n' "$OUT11_RERUN" | grep -Fq '[SKIP] config.md already exists'; then
+    T11_OK=0
+    T11_ERR="Expected [SKIP] notice on second setup.sh run."
+  fi
+fi
+
+if [ "$T11_OK" -eq 1 ]; then
+  pass_test "$T11"
+else
+  fail_test "$T11" "$T11_ERR"
 fi
 
 printf '\nSUMMARY: %d passed, %d failed\n' "$PASSED" "$FAILED"

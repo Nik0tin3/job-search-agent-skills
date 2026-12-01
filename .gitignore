@@ -19,6 +19,9 @@ Skills-Radar/*
 *.html
 !examples/*.html
 
+# Optional Claude Code mirrored skills folder (created by setup --claude)
+.claude/
+
 # Obsidian local workspace state
 .obsidian/workspace.json
 .obsidian/workspace-mobile.json
