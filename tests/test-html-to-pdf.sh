@@ -11,7 +11,9 @@ REPO_ROOT=$(cd "${SCRIPT_DIR}/.." && pwd)
 PDF_SCRIPT="${REPO_ROOT}/.agents/skills/tailor-cv/scripts/html-to-pdf.sh"
 SAMPLE_HTML="${REPO_ROOT}/examples/sample-cv.html"
 
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/job-search-ci-XXXXXX")
+BASE_TMP="${TMPDIR:-/tmp}"
+BASE_TMP="${BASE_TMP%/}"
+TEMP_DIR=$(mktemp -d "${BASE_TMP}/job-search-ci-XXXXXX")
 cleanup() {
   rm -rf "$TEMP_DIR"
 }

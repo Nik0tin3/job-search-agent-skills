@@ -141,7 +141,9 @@ if [ -z "$BROWSER" ]; then
 fi
 
 # 4. Export PDF using an isolated temporary browser profile (sandbox enabled)
-TEMP_PROFILE=$(mktemp -d "${TMPDIR:-/tmp}/cv-pdf-XXXXXX")
+BASE_TMP="${TMPDIR:-/tmp}"
+BASE_TMP="${BASE_TMP%/}"
+TEMP_PROFILE=$(mktemp -d "${BASE_TMP}/cv-pdf-XXXXXX")
 TEMP_PY=""
 
 cleanup() {
@@ -171,8 +173,8 @@ case "$OS_NAME" in
       WIN_OUT_DIR=$(cd "$OUT_DIR" && pwd -W)
       # shellcheck disable=SC3045
       WIN_IN_DIR=$(cd "$INPUT_DIR" && pwd -W)
-      BROWSER_PROFILE=$(printf '%s' "$WIN_TEMP" | tr '/' '\\')
-      BROWSER_OUT_PDF=$(printf '%s\\%s' "$(printf '%s' "$WIN_OUT_DIR" | tr '/' '\\')" "$(basename "$OUTPUT_PDF")")
+      BROWSER_PROFILE=$(printf '%s' "$WIN_TEMP" | sed 's|/|\\|g')
+      BROWSER_OUT_PDF=$(printf '%s\\%s' "$(printf '%s' "$WIN_OUT_DIR" | sed 's|/|\\|g')" "$(basename "$OUTPUT_PDF")")
       VERIFY_PDF="$BROWSER_OUT_PDF"
       NATIVE_HTML="${WIN_IN_DIR}/$(basename "$INPUT_HTML")"
     fi
@@ -244,7 +246,7 @@ if [ "$SKIP_VERIFICATION" -eq 0 ]; then
     done
 
     if [ -n "$PY_CMD" ]; then
-      TEMP_PY=$(mktemp "${TMPDIR:-/tmp}/cv-verify-XXXXXX")
+      TEMP_PY=$(mktemp "${BASE_TMP}/cv-verify-XXXXXX")
       cat <<'PYEOF' > "$TEMP_PY"
 import sys
 path = sys.argv[1]

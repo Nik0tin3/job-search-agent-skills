@@ -68,7 +68,7 @@ See [examples/sample-application-note.md](examples/sample-application-note.md) f
 job-search-agent-skills/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                      # Cross-platform CI (Windows + Linux): PDF tests, security, PSScriptAnalyzer, ShellCheck
+│       └── ci.yml                      # Cross-platform CI (Windows + Linux + macOS): PDF tests, security, PSScriptAnalyzer, ShellCheck
 ├── .agents/
 │   └── skills/
 │       ├── job-triage/

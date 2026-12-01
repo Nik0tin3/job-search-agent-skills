@@ -16,10 +16,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python & install pypdf for ATS verification
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -46,10 +46,10 @@ jobs:
         shell: pwsh
         run: |
           Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force -ErrorAction Stop
-          $issues = Invoke-ScriptAnalyzer -Path @(
+          $issues = @(
             ".agents/skills/tailor-cv/scripts/html-to-pdf.ps1",
             "tests/test-html-to-pdf.ps1"
-          ) -Severity Error
+          ) | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Severity Error }
           if ($issues) {
             $issues | Format-Table -AutoSize
             exit 1
@@ -65,7 +65,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install poppler-utils and shellcheck
         run: |
@@ -90,4 +90,26 @@ jobs:
             tests/test-html-to-pdf.sh
 
       - name: Run automated Linux/macOS POSIX sh PDF export, security & repo test suite
+        run: sh ./tests/test-html-to-pdf.sh
+
+  validate-macos:
+    name: Validate Shell Script, Security & PDF Export (macOS)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python & install pypdf for ATS verification
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install pypdf
+        run: python3 -m pip install --upgrade pypdf
+
+      - name: Verify browser availability on macOS
+        run: |
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version
+
+      - name: Run automated macOS POSIX sh PDF export, security & repo test suite
         run: sh ./tests/test-html-to-pdf.sh
