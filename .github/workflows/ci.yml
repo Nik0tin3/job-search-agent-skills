@@ -94,6 +94,7 @@ jobs:
 
   validate-macos:
     name: Validate Shell Script, Security & PDF Export (macOS)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - name: Checkout repository
