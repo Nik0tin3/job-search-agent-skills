@@ -149,20 +149,21 @@ if command -v pdfinfo >/dev/null 2>&1 && command -v pdftotext >/dev/null 2>&1; t
   echo "  [OK]   ATS PDF verifier found: Poppler (pdfinfo + pdftotext)"
   HAS_VERIFIER=1
 else
-  PY_CMD=""
   for py_candidate in python3 python; do
-    if command -v "$py_candidate" >/dev/null 2>&1; then
-      PY_CMD="$py_candidate"
+    if ! command -v "$py_candidate" >/dev/null 2>&1; then
+      continue
+    fi
+    PY_PATH=$(command -v "$py_candidate")
+    case "$PY_PATH" in
+      */WindowsApps/python*) continue ;;
+    esac
+    PY_MOD=$("$py_candidate" -c "import importlib.util as u; print(next((m for m in ('fitz','pypdf','PyPDF2') if u.find_spec(m)), 'NONE'))" 2>/dev/null || printf 'NONE')
+    if [ -n "$PY_MOD" ] && [ "$PY_MOD" != "NONE" ]; then
+      echo "  [OK]   ATS PDF verifier found: Python ($PY_MOD via $py_candidate)"
+      HAS_VERIFIER=1
       break
     fi
   done
-  if [ -n "$PY_CMD" ]; then
-    PY_MOD=$("$PY_CMD" -c "import importlib.util as u; print(next((m for m in ('fitz','pypdf','PyPDF2') if u.find_spec(m)), 'NONE'))" 2>/dev/null || printf 'NONE')
-    if [ -n "$PY_MOD" ] && [ "$PY_MOD" != "NONE" ]; then
-      echo "  [OK]   ATS PDF verifier found: Python ($PY_MOD)"
-      HAS_VERIFIER=1
-    fi
-  fi
 fi
 
 if [ "$HAS_VERIFIER" -eq 0 ]; then

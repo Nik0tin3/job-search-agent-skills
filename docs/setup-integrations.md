@@ -98,11 +98,12 @@ Map the skill commands to equivalent MCP tools while keeping all `AGENTS.md` saf
   ```sh
   mkdir -p .claude && ln -s ../.agents/skills .claude/skills
   ```
-- **Windows (PowerShell):**
+- **Windows (PowerShell — live-synced Junction, or run `.\setup.ps1 -Claude`):**
   ```powershell
   New-Item -ItemType Directory -Force -Path .claude | Out-Null
-  Copy-Item -Recurse .agents\skills .claude\skills
+  New-Item -ItemType Junction -Path .claude\skills -Target (Resolve-Path .agents\skills).Path
   ```
+  *(Falls back automatically to `Copy-Item -Recurse` inside `setup.ps1 -Claude` if Junctions are unavailable on the filesystem.)*
 
 > **Security reminder:** Always keep MCP OAuth credentials, tokens, and `client_secret.json` files **outside** this repository (in your OS/agent home directory), never inside the vault or committed to Git.
 
