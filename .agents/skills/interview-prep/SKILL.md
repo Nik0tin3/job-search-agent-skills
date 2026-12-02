@@ -35,7 +35,7 @@ Add or update `## Interview & Application Prep-Kit` inside the `Applications/` n
   - Approximate size, offices, and remote/hybrid work policy;
   - Public engineering stack (from careers pages, tech blog, or job listings);
   - Notable strengths or watchpoints (culture, engineering practices, potential red flags).
-- If `Companies/<Company>.md` does not exist yet, create a concise company card there and link it via `[[Companies/<Company>]]`.
+- If `Companies/<Company>.md` does not exist yet, sanitize `<Company>` strictly (strip/replace `/ \ : * ? " < > |` and reject `..` path-traversal segments), create a concise company card there, and link it via `[[Companies/<Company>]]`.
 - Never invent company details; mark unverifiable facts explicitly.
 
 #### B. 6 Targeted Interview Questions (with Honest Answer Outlines)
@@ -56,12 +56,13 @@ Draft **6 tailored questions** calibrated to the role and the candidate's real l
 ### 3. Update Application Status
 - Append today's date and a short note to `## Activity Log`.
 - If a tailored CV PDF is already generated, set `status` to `Ready to apply` (otherwise `In preparation`). **Never** set `Applied`.
-- If `sheets_enabled` is `true` in `config.md`, sync the `Status` cell in the configured Google Sheet via `gsheets mutate write`.
+- If `sheets_enabled` is `true` in `config.md`, sync cell `H` (`Status`) in the matching row of the configured Google Sheet via `gsheets mutate write`.
 
 ### 4. Browser-Assisted Form Pre-Fill (ONLY When Explicitly Requested)
 If the user explicitly asks to pre-fill an online application form:
-1. **Preflight checks:**
-   - Verify `posting_url` is present and valid.
+1. **Preflight checks (anti-phishing & SSRF safety):**
+   - Verify `posting_url` is present, uses **`https://`**, and points to a public domain (reject `http://`, `file://`, `javascript:`, `localhost`, loopback, link-local, and private RFC1918 IP addresses).
+   - Confirm that the application form's final host domain matches the legitimate target company domain or a recognized ATS/job portal (e.g., Greenhouse, Lever, Workday, Ashby, SmartRecruiters, LinkedIn, Indeed). If the redirect lands on an unfamiliar or suspicious domain, stop immediately and ask the user before entering any personal data.
    - Check for any `[TO BE FILLED]` values in `Pre-Screening-Answers.md` required by the form; ask the user first instead of guessing.
    - Identify the PDF to upload (prefer `Generated-CVs/<cv_file>`). Follow the browser subagent's upload staging protocol.
 2. **Hard safety guardrails during browser automation:**

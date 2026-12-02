@@ -50,7 +50,7 @@ Write clean, self-contained HTML + inline CSS to a temporary/scratch file (keepi
 
 ### 4. Export & Verify the PDF in `Generated-CVs/`
 1. Save the UTF-8 HTML draft in the scratch/temp directory (e.g., `<scratch_dir>\cv-build.html`).
-2. Render the PDF into `Generated-CVs/` with a cross-platform safe filename (`<cv_filename_prefix>-<Company>-<Role>-<LANG>-YYYY-MM-DD.pdf`) using the bundled helper script for your OS:
+2. Sanitize `<Company>` and `<Role>` strictly (strip/replace `/ \ : * ? " < > |`, control characters, and any `..` path-traversal segments) before building the output filename (`<cv_filename_prefix>-<Company>-<Role>-<LANG>-YYYY-MM-DD.pdf`), then render the PDF into `Generated-CVs/` using the bundled helper script for your OS:
    - **Windows (PowerShell):** [html-to-pdf.ps1](./scripts/html-to-pdf.ps1)
      ```powershell
      powershell -ExecutionPolicy Bypass -File ".\.agents\skills\tailor-cv\scripts\html-to-pdf.ps1" `
@@ -63,10 +63,11 @@ Write clean, self-contained HTML + inline CSS to a temporary/scratch file (keepi
        --input "<scratch_dir>/cv-build.html" \
        --output "Generated-CVs/<cv_filename_prefix>-<Company>-<Role>-<LANG>-YYYY-MM-DD.pdf"
      ```
-3. **Mandatory automated + visual verification:**
-   - Both scripts automatically reject `<script>`, `<iframe>`, `<object>`, `<embed>`, `javascript:` URIs, and inline `on*=` event handlers, export via headless Chrome/Chromium/Edge (sandbox enabled), and check via `pdfinfo`/`pdftotext` (or Python `fitz`/`pypdf`) that the PDF is **strictly 1 page** and contains **selectable ATS-readable text**.
+3. **Mandatory automated + visual verification & cleanup:**
+   - Both scripts reject quotes/control characters in paths, enforce `.html`/`.htm` input and `.pdf` output, block active/embedded/external-resource HTML (`<script>`, `<iframe>`, `<img>`, `<link>`, `<svg>`, `<meta http-equiv>`, inline `on*=` handlers, `src=`, `javascript:`/`data:`/`file:` URIs, CSS `@import`, CSS `url()`) while preserving clickable `<a href="https://...">` links, export via headless Chrome/Chromium/Edge (sandbox enabled), and verify via `pdfinfo`/`pdftotext` (or Python `fitz`/`pypdf`) that the PDF is **strictly 1 page** and contains **selectable ATS-readable text**.
    - If the script reports `> 1 page`, tighten wording or CSS spacing in the HTML and re-run until `STATUS: OK (1 page...)`.
-   - Visually inspect the final PDF with `read_file` to verify clean layout, balanced whitespace, and zero clipping.
+   - Visually inspect the final PDF (using your agent's PDF viewer/read tool such as `read_file`, or by opening the generated PDF / rendering a preview image) to verify clean layout, balanced whitespace, and zero clipping.
+   - Delete the temporary `<scratch_dir>/cv-build.html` draft once the final PDF is verified so no stale personal HTML remains on disk.
 
 ### 5. Update Application Note & Optional Google Sheet
 1. Update the note in `Applications/`:

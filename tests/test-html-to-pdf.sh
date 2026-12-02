@@ -1,13 +1,14 @@
 #!/usr/bin/env sh
 # Automated cross-platform verification & security test suite (macOS / Linux / POSIX sh).
-# Validates html-to-pdf.sh (happy path with spaces, 2-page overflow rejection,
-# HTML security blocks including multiline attributes, extension validation),
-# shell syntax + LF endings, repository metadata & links, and security/privacy hygiene.
+# Validates html-to-pdf.sh (1-page export with spaces & HTTPS links, 2-page overflow,
+# HTML/CSS active & external-resource security blocks, path quote/extension validation),
+# shell syntax + LF endings, repository metadata & local Markdown links, privacy/security
+# hygiene on tracked files, and idempotent setup.sh execution.
 
 set -eu
 
-SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-REPO_ROOT=$(cd "${SCRIPT_DIR}/.." && pwd)
+SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 PDF_SCRIPT="${REPO_ROOT}/.agents/skills/tailor-cv/scripts/html-to-pdf.sh"
 SAMPLE_HTML="${REPO_ROOT}/examples/sample-cv.html"
 
@@ -15,7 +16,7 @@ BASE_TMP="${TMPDIR:-/tmp}"
 BASE_TMP="${BASE_TMP%/}"
 TEMP_DIR=$(mktemp -d "${BASE_TMP}/job-search-ci-XXXXXX")
 cleanup() {
-  rm -rf "$TEMP_DIR"
+  rm -rf -- "$TEMP_DIR"
 }
 trap cleanup EXIT HUP INT TERM
 
@@ -32,8 +33,8 @@ fail_test() {
   FAILED=$((FAILED + 1))
 }
 
-# Test 1: Valid 1-page CV export with spaces in output path
-T1="1. Valid 1-page CV export (output path with spaces)"
+# Test 1: Valid 1-page CV export with spaces in output path & clickable HTTPS/mailto links
+T1="1. Valid 1-page CV export (spaces in path + clickable HTTPS/mailto links)"
 printf 'RUN  %s\n' "$T1"
 OUT_PDF="${TEMP_DIR}/sample output with spaces.pdf"
 if OUT_TXT=$(sh "$PDF_SCRIPT" --input "$SAMPLE_HTML" --output "$OUT_PDF" 2>&1) \
@@ -94,11 +95,11 @@ else
   fail_test "$T4" "Unexpected error output: $OUT4"
 fi
 
-# Test 5: Inline event handler (including multiline tag) rejected
-T5="5. Security block: inline event handler (multiline onerror=) rejected"
+# Test 5: Multiline inline event handler rejected (using <div> to specifically test on*=)
+T5="5. Security block: multiline inline event handler (onerror=) rejected"
 printf 'RUN  %s\n' "$T5"
 BAD3="${TEMP_DIR}/bad-event.html"
-printf '<!DOCTYPE html><html><body><img\n  src="x"\n  onerror="alert(1)"><p>Test</p></body></html>\n' > "$BAD3"
+printf '<!DOCTYPE html><html><body><div\n  id="x"\n  onerror="alert(1)"><p>Test</p></div></body></html>\n' > "$BAD3"
 if OUT5=$(sh "$PDF_SCRIPT" --input "$BAD3" --output "${TEMP_DIR}/b3.pdf" 2>&1); then
   fail_test "$T5" "Inline multiline onerror= handler was not blocked."
 elif printf '%s\n' "$OUT5" | grep -q 'SECURITY CHECK FAILED'; then
@@ -107,15 +108,17 @@ else
   fail_test "$T5" "Unexpected error output: $OUT5"
 fi
 
-# Test 6: javascript: URI and <object>/<embed> rejected
-T6="6. Security block: javascript: URI and <object>/<embed> rejected"
+# Test 6: javascript:/data:/file: URIs and <object>/<embed> rejected
+T6="6. Security block: javascript:/data:/file: URIs and <object>/<embed> rejected"
 printf 'RUN  %s\n' "$T6"
 T6_OK=1
 T6_ERR=""
 printf '<!DOCTYPE html><html><body><a href="javascript:alert(1)">Link</a></body></html>\n' > "${TEMP_DIR}/bad-js.html"
+printf '<!DOCTYPE html><html><body><a href="data:text/html,<h1>x</h1>">Link</a></body></html>\n' > "${TEMP_DIR}/bad-data.html"
+printf '<!DOCTYPE html><html><body><a href="file:///etc/passwd">Link</a></body></html>\n' > "${TEMP_DIR}/bad-file.html"
 printf '<!DOCTYPE html><html><body><object data="https://example.com/a.swf"></object></body></html>\n' > "${TEMP_DIR}/bad-obj.html"
 printf '<!DOCTYPE html><html><body><embed src="https://example.com/a.pdf"></body></html>\n' > "${TEMP_DIR}/bad-emb.html"
-for badfile in "${TEMP_DIR}/bad-js.html" "${TEMP_DIR}/bad-obj.html" "${TEMP_DIR}/bad-emb.html"; do
+for badfile in "${TEMP_DIR}/bad-js.html" "${TEMP_DIR}/bad-data.html" "${TEMP_DIR}/bad-file.html" "${TEMP_DIR}/bad-obj.html" "${TEMP_DIR}/bad-emb.html"; do
   if OUT6=$(sh "$PDF_SCRIPT" --input "$badfile" --output "${TEMP_DIR}/b6.pdf" 2>&1); then
     T6_OK=0
     T6_ERR="Payload not blocked: $badfile"
@@ -132,47 +135,121 @@ else
   fail_test "$T6" "$T6_ERR"
 fi
 
-# Test 7: Non-HTML file extension rejected
-T7="7. Input validation: non-HTML file extension rejected"
+# Test 7: External HTML/CSS resources blocked, while prose 'Data:' + <a href="https://..."> pass
+T7="7. Security block: external HTML/CSS resources blocked (HTTPS links & prose allowed)"
 printf 'RUN  %s\n' "$T7"
-BAD_EXT="${TEMP_DIR}/not-html.txt"
-printf 'plain text\n' > "$BAD_EXT"
-if OUT7=$(sh "$PDF_SCRIPT" --input "$BAD_EXT" --output "${TEMP_DIR}/b7.pdf" 2>&1); then
-  fail_test "$T7" "Non-HTML file extension was not rejected."
-elif printf '%s\n' "$OUT7" | grep -q '\.html or \.htm'; then
-  pass_test "$T7"
-else
-  fail_test "$T7" "Unexpected error output: $OUT7"
-fi
-
-# Test 8: POSIX sh syntax check & Unix LF line endings on all .sh scripts
-T8="8. POSIX sh syntax check & Unix LF line endings on all .sh scripts"
-printf 'RUN  %s\n' "$T8"
-T8_OK=1
-T8_ERR=""
-for shfile in "$PDF_SCRIPT" "${REPO_ROOT}/setup.sh" "${REPO_ROOT}/tests/test-html-to-pdf.sh"; do
-  if ! sh -n "$shfile" 2>/dev/null; then
-    T8_OK=0
-    T8_ERR="Syntax error in $shfile"
+T7_OK=1
+T7_ERR=""
+printf '<!DOCTYPE html><html><body><img src="https://example.com/pixel.png"><p>Test</p></body></html>\n' > "${TEMP_DIR}/ext-1.html"
+printf '<!DOCTYPE html><html><head><link rel="stylesheet" href="https://example.com/a.css"></head><body><p>Test</p></body></html>\n' > "${TEMP_DIR}/ext-2.html"
+printf '<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0;url=https://example.com"></head><body><p>Test</p></body></html>\n' > "${TEMP_DIR}/ext-3.html"
+printf '<!DOCTYPE html><html><body><svg><rect width="10" height="10"/></svg></body></html>\n' > "${TEMP_DIR}/ext-4.html"
+printf '<!DOCTYPE html><html><head><base href="https://example.com/"></head><body><p>Test</p></body></html>\n' > "${TEMP_DIR}/ext-5.html"
+printf '<!DOCTYPE html><html><body><form action="https://example.com"><input></form></body></html>\n' > "${TEMP_DIR}/ext-6.html"
+printf '<!DOCTYPE html><html><head><style>@import url("https://example.com/f.css");</style></head><body><p>Test</p></body></html>\n' > "${TEMP_DIR}/ext-7.html"
+printf '<!DOCTYPE html><html><head><style>body { background: url(https://example.com/bg.png); }</style></head><body><p>Test</p></body></html>\n' > "${TEMP_DIR}/ext-8.html"
+for extfile in "${TEMP_DIR}"/ext-*.html; do
+  if OUT7E=$(sh "$PDF_SCRIPT" --input "$extfile" --output "${TEMP_DIR}/b7e.pdf" 2>&1); then
+    T7_OK=0
+    T7_ERR="External resource payload not blocked: $extfile"
     break
-  fi
-  if LC_ALL=C grep -q "$(printf '\r')" "$shfile"; then
-    T8_OK=0
-    T8_ERR="CRLF line ending detected in $shfile (must be Unix LF)"
+  elif ! printf '%s\n' "$OUT7E" | grep -q 'SECURITY CHECK FAILED'; then
+    T7_OK=0
+    T7_ERR="Unexpected error for $extfile: $OUT7E"
     break
   fi
 done
+if [ "$T7_OK" -eq 1 ]; then
+  SAFE_HTML="${TEMP_DIR}/safe-links-prose.html"
+  SAFE_PDF="${TEMP_DIR}/safe-links-prose.pdf"
+  cat <<'EOF' > "$SAFE_HTML"
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><style>@page { size: A4; margin: 15mm; } body { font-family: Arial, sans-serif; font-size: 10pt; }</style></head>
+<body>
+  <h1>Alex Rivera</h1>
+  <p>Links: <a href="https://github.com/example">GitHub</a> &middot; <a href="https://www.linkedin.com/in/example/">LinkedIn</a> &middot; <a href="mailto:alex@example.com">Email</a></p>
+  <p><strong>Data:</strong> SQL, Algorithms &amp; Data Structures, File: verified resume prose without external fetches or embedded scripts.</p>
+</body>
+</html>
+EOF
+  if ! OUT7S=$(sh "$PDF_SCRIPT" --input "$SAFE_HTML" --output "$SAFE_PDF" 2>&1) || ! printf '%s\n' "$OUT7S" | grep -Eq 'STATUS:[[:space:]]+OK'; then
+    T7_OK=0
+    T7_ERR="Legitimate HTML with HTTPS links and 'Data:' prose was rejected: ${OUT7S:-none}"
+  fi
+fi
+if [ "$T7_OK" -eq 1 ]; then
+  pass_test "$T7"
+else
+  fail_test "$T7" "$T7_ERR"
+fi
+
+# Test 8: Input & path validation (non-HTML input, non-PDF output, quote in path)
+T8="8. Input & path validation: bad extensions and quote injection rejected"
+printf 'RUN  %s\n' "$T8"
+T8_OK=1
+T8_ERR=""
+BAD_EXT="${TEMP_DIR}/not-html.txt"
+printf 'plain text\n' > "$BAD_EXT"
+if OUT8A=$(sh "$PDF_SCRIPT" --input "$BAD_EXT" --output "${TEMP_DIR}/b8.pdf" 2>&1); then
+  T8_OK=0
+  T8_ERR="Non-HTML file extension was not rejected."
+elif ! printf '%s\n' "$OUT8A" | grep -q '\.html or \.htm'; then
+  T8_OK=0
+  T8_ERR="Unexpected error for non-HTML input: $OUT8A"
+fi
+if [ "$T8_OK" -eq 1 ]; then
+  if OUT8B=$(sh "$PDF_SCRIPT" --input "$SAMPLE_HTML" --output "${TEMP_DIR}/wrong-ext.txt" 2>&1); then
+    T8_OK=0
+    T8_ERR="Non-PDF output extension was not rejected."
+  elif ! printf '%s\n' "$OUT8B" | grep -q '\.pdf extension'; then
+    T8_OK=0
+    T8_ERR="Unexpected error for non-PDF output: $OUT8B"
+  fi
+fi
+if [ "$T8_OK" -eq 1 ]; then
+  if OUT8C=$(sh "$PDF_SCRIPT" --input "$SAMPLE_HTML" --output "${TEMP_DIR}/out.pdf\" --injected-flag \"x.pdf" 2>&1); then
+    T8_OK=0
+    T8_ERR="Quote character in --output was not rejected."
+  elif ! printf '%s\n' "$OUT8C" | grep -q 'SECURITY CHECK FAILED'; then
+    T8_OK=0
+    T8_ERR="Unexpected error for quote in output path: $OUT8C"
+  fi
+fi
 if [ "$T8_OK" -eq 1 ]; then
   pass_test "$T8"
 else
   fail_test "$T8" "$T8_ERR"
 fi
 
-# Test 9: Repository structure, CLAUDE.md & SKILL.md frontmatter
-T9="9. Repo structure, CLAUDE.md & SKILL.md frontmatter"
+# Test 9: POSIX sh syntax check & Unix LF line endings on all .sh scripts
+T9="9. POSIX sh syntax check & Unix LF line endings on all .sh scripts"
 printf 'RUN  %s\n' "$T9"
 T9_OK=1
 T9_ERR=""
+for shfile in "$PDF_SCRIPT" "${REPO_ROOT}/setup.sh" "${REPO_ROOT}/tests/test-html-to-pdf.sh"; do
+  if ! sh -n "$shfile" 2>/dev/null; then
+    T9_OK=0
+    T9_ERR="Syntax error in $shfile"
+    break
+  fi
+  if LC_ALL=C grep -q "$(printf '\r')" "$shfile"; then
+    T9_OK=0
+    T9_ERR="CRLF line ending detected in $shfile (must be Unix LF)"
+    break
+  fi
+done
+if [ "$T9_OK" -eq 1 ]; then
+  pass_test "$T9"
+else
+  fail_test "$T9" "$T9_ERR"
+fi
+
+# Test 10: Repository structure, CLAUDE.md, SKILL.md frontmatter & relative Markdown links
+T10="10. Repo structure, CLAUDE.md, SKILL.md frontmatter & local links"
+printf 'RUN  %s\n' "$T10"
+T10_OK=1
+T10_ERR=""
 for rel in \
   "README.md" \
   "AGENTS.md" \
@@ -195,18 +272,18 @@ for rel in \
   ".agents/skills/tailor-cv/scripts/html-to-pdf.ps1" \
   ".agents/skills/tailor-cv/scripts/html-to-pdf.sh"; do
   if [ ! -f "${REPO_ROOT}/${rel}" ]; then
-    T9_OK=0
-    T9_ERR="Missing required file: $rel"
+    T10_OK=0
+    T10_ERR="Missing required file: $rel"
     break
   fi
 done
-if [ "$T9_OK" -eq 1 ]; then
+if [ "$T10_OK" -eq 1 ]; then
   if ! grep -Eq '^@AGENTS\.md$' "${REPO_ROOT}/CLAUDE.md"; then
-    T9_OK=0
-    T9_ERR="CLAUDE.md must import @AGENTS.md on its own line."
+    T10_OK=0
+    T10_ERR="CLAUDE.md must import @AGENTS.md on its own line."
   fi
 fi
-if [ "$T9_OK" -eq 1 ]; then
+if [ "$T10_OK" -eq 1 ]; then
   for skill in \
     ".agents/skills/job-triage/SKILL.md" \
     ".agents/skills/tailor-cv/SKILL.md" \
@@ -216,51 +293,69 @@ if [ "$T9_OK" -eq 1 ]; then
       || ! head -n 1 "$sfull" | grep -Eq '^---$' \
       || ! grep -Eq '^name:[[:space:]]+[^[:space:]]+' "$sfull" \
       || ! grep -Eq '^description:' "$sfull"; then
-      T9_OK=0
-      T9_ERR="Invalid YAML frontmatter in $skill"
+      T10_OK=0
+      T10_ERR="Invalid YAML frontmatter in $skill"
       break
     fi
   done
 fi
-if [ "$T9_OK" -eq 1 ]; then
-  pass_test "$T9"
+if [ "$T10_OK" -eq 1 ]; then
+  for doc_rel in "README.md" "CLAUDE.md" "SECURITY.md" "docs/setup-integrations.md"; do
+    doc_full="${REPO_ROOT}/${doc_rel}"
+    doc_dir=$(dirname -- "$doc_full")
+    if ! (grep -Eo '\]\([^)#[:space:]]+' "$doc_full" 2>/dev/null | sed 's/^](//' || true) | while IFS= read -r target; do
+      case "$target" in
+        http://*|https://*|mailto:*|"") continue ;;
+      esac
+      if [ ! -e "${doc_dir}/${target}" ]; then
+        printf 'Broken relative link %s in %s\n' "$target" "$doc_rel" >&2
+        exit 1
+      fi
+    done; then
+      T10_OK=0
+      T10_ERR="Broken relative link detected in $doc_rel"
+      break
+    fi
+  done
+fi
+if [ "$T10_OK" -eq 1 ]; then
+  pass_test "$T10"
 else
-  fail_test "$T9" "$T9_ERR"
+  fail_test "$T10" "$T10_ERR"
 fi
 
-# Test 10: Security & privacy hygiene (.gitignore, CI permissions, sandbox & secrets)
-T10="10. Security & privacy hygiene (.gitignore, CI permissions, sandbox & secrets)"
-printf 'RUN  %s\n' "$T10"
-T10_OK=1
-T10_ERR=""
-for rule in "config.md" "Master-Profile.md" "Pre-Screening-Answers.md" ".claude/" "*.pdf" ".env" "*.key" "*.pem"; do
-  if ! grep -Fq -- "$rule" "${REPO_ROOT}/.gitignore"; then
-    T10_OK=0
-    T10_ERR="Missing mandatory pattern '$rule' in .gitignore"
+# Test 11: Security & privacy hygiene (line-anchored .gitignore, CI permissions, sandbox & tracked files)
+T11="11. Security & privacy hygiene (.gitignore, CI permissions, sandbox & tracked files)"
+printf 'RUN  %s\n' "$T11"
+T11_OK=1
+T11_ERR=""
+GITIGNORE_CLEAN=$(tr -d '\r' < "${REPO_ROOT}/.gitignore")
+for rule in "config.md" "Master-Profile.md" "Pre-Screening-Answers.md" ".claude/" "*.pdf" "*.html" "*.htm" ".obsidian/plugins/*/data.json" ".env" "*.key" "*.pem" "*credentials*.json" "*token*.json"; do
+  if ! printf '%s\n' "$GITIGNORE_CLEAN" | grep -Fxq -- "$rule"; then
+    T11_OK=0
+    T11_ERR="Missing exact line '$rule' in .gitignore"
     break
   fi
 done
-if [ "$T10_OK" -eq 1 ]; then
+if [ "$T11_OK" -eq 1 ]; then
   if ! grep -Eq '^[[:space:]]*contents:[[:space:]]*read$' "${REPO_ROOT}/.github/workflows/ci.yml"; then
-    T10_OK=0
-    T10_ERR="ci.yml must enforce least-privilege 'contents: read'."
+    T11_OK=0
+    T11_ERR="ci.yml must enforce least-privilege 'contents: read'."
   fi
 fi
-if [ "$T10_OK" -eq 1 ]; then
-  # Ensure neither script disables Chromium's sandbox
+if [ "$T11_OK" -eq 1 ]; then
   NO_SB="--no-""sandbox"
   for sc in \
     "${REPO_ROOT}/.agents/skills/tailor-cv/scripts/html-to-pdf.ps1" \
     "${REPO_ROOT}/.agents/skills/tailor-cv/scripts/html-to-pdf.sh"; do
     if grep -Fq -- "$NO_SB" "$sc"; then
-      T10_OK=0
-      T10_ERR="Disallowed sandbox-disable flag found in $sc"
+      T11_OK=0
+      T11_ERR="Disallowed sandbox-disable flag found in $sc"
       break
     fi
   done
 fi
-if [ "$T10_OK" -eq 1 ]; then
-  # Scan repo text files for common secret tokens or unreplaced placeholders
+if [ "$T11_OK" -eq 1 ]; then
   PAT_GHP="ghp""_[A-Za-z0-9]{20,}"
   PAT_GPAT="github""_pat_[A-Za-z0-9_]{20,}"
   PAT_AIZA="AIza""Sy[A-Za-z0-9_-]{20,}"
@@ -270,24 +365,47 @@ if [ "$T10_OK" -eq 1 ]; then
   PAT_PH2="<Nik""0tin3>"
   PAT_PH3="\[Your ""Name\]"
   COMBINED_PAT="${PAT_GHP}|${PAT_GPAT}|${PAT_AIZA}|${PAT_AKIA}|${PAT_KEY}|${PAT_PH1}|${PAT_PH2}|${PAT_PH3}"
-  if grep -rnE --exclude-dir=.git --exclude='*.png' --exclude='*.pdf' "$COMBINED_PAT" "$REPO_ROOT" >/dev/null 2>&1; then
-    T10_OK=0
-    T10_ERR="Disallowed secret token or unreplaced placeholder detected in repository."
+
+  if command -v git >/dev/null 2>&1 && [ -d "${REPO_ROOT}/.git" ]; then
+    if ! git -C "$REPO_ROOT" ls-files | while IFS= read -r tracked; do
+      case "$tracked" in
+        *.png|*.jpg|*.jpeg|*.pdf|*.webp|"") continue ;;
+      esac
+      fpath="${REPO_ROOT}/${tracked}"
+      [ -f "$fpath" ] || continue
+      if grep -Eq -- "$COMBINED_PAT" "$fpath"; then
+        printf 'Disallowed pattern matched in %s\n' "$tracked" >&2
+        exit 1
+      fi
+    done; then
+      T11_OK=0
+      T11_ERR="Disallowed secret token or unreplaced placeholder detected in tracked files."
+    fi
+  else
+    if grep -rnE \
+      --exclude-dir=.git --exclude-dir=.claude --exclude-dir=.obsidian \
+      --exclude-dir=Applications --exclude-dir=Companies --exclude-dir=Generated-CVs --exclude-dir=Skills-Radar \
+      --exclude='config.md' --exclude='Master-Profile.md' --exclude='Pre-Screening-Answers.md' --exclude='.env*' \
+      --exclude='*.png' --exclude='*.jpg' --exclude='*.jpeg' --exclude='*.pdf' --exclude='*.webp' \
+      -- "$COMBINED_PAT" "$REPO_ROOT" >/dev/null 2>&1; then
+      T11_OK=0
+      T11_ERR="Disallowed secret token or unreplaced placeholder detected in repository."
+    fi
   fi
 fi
-if [ "$T10_OK" -eq 1 ]; then
-  pass_test "$T10"
+if [ "$T11_OK" -eq 1 ]; then
+  pass_test "$T11"
 else
-  fail_test "$T10" "$T10_ERR"
+  fail_test "$T11" "$T11_ERR"
 fi
 
-# Test 11: One-command POSIX installer (setup.sh --claude) end-to-end & non-overwrite safety
-T11="11. One-command installer (setup.sh --claude) & non-overwrite safety"
-printf 'RUN  %s\n' "$T11"
-T11_OK=1
-T11_ERR=""
+# Test 12: One-command POSIX installer (setup.sh --claude) end-to-end & non-overwrite safety
+T12="12. One-command installer (setup.sh --claude) & non-overwrite safety"
+printf 'RUN  %s\n' "$T12"
+T12_OK=1
+T12_ERR=""
 STAGE_DIR="${TEMP_DIR}/setup-stage"
-mkdir -p "$STAGE_DIR"
+mkdir -p -- "$STAGE_DIR"
 cp "${REPO_ROOT}/setup.sh" \
    "${REPO_ROOT}/config.example.md" \
    "${REPO_ROOT}/Master-Profile.example.md" \
@@ -296,39 +414,39 @@ cp "${REPO_ROOT}/setup.sh" \
 cp -R "${REPO_ROOT}/.agents" "$STAGE_DIR/.agents"
 cp -R "${REPO_ROOT}/examples" "$STAGE_DIR/examples"
 
-if ! OUT11=$(sh "${STAGE_DIR}/setup.sh" --claude 2>&1); then
-  T11_OK=0
-  T11_ERR="setup.sh --claude failed: $OUT11"
+if ! OUT12=$(sh "${STAGE_DIR}/setup.sh" --claude 2>&1); then
+  T12_OK=0
+  T12_ERR="setup.sh --claude failed: $OUT12"
 fi
 
-if [ "$T11_OK" -eq 1 ]; then
+if [ "$T12_OK" -eq 1 ]; then
   for exp in "config.md" "Master-Profile.md" "Pre-Screening-Answers.md" "Generated-CVs/sample-test.pdf" ".claude/skills/tailor-cv/SKILL.md"; do
     if [ ! -f "${STAGE_DIR}/${exp}" ]; then
-      T11_OK=0
-      T11_ERR="Expected setup artifact missing: $exp"
+      T12_OK=0
+      T12_ERR="Expected setup artifact missing: $exp"
       break
     fi
   done
 fi
 
-if [ "$T11_OK" -eq 1 ]; then
+if [ "$T12_OK" -eq 1 ]; then
   printf '\n# USER_CUSTOM_SENTINEL\n' >> "${STAGE_DIR}/config.md"
-  if ! OUT11_RERUN=$(sh "${STAGE_DIR}/setup.sh" --claude --skip-test 2>&1); then
-    T11_OK=0
-    T11_ERR="setup.sh second run failed: $OUT11_RERUN"
+  if ! OUT12_RERUN=$(sh "${STAGE_DIR}/setup.sh" --claude --skip-test 2>&1); then
+    T12_OK=0
+    T12_ERR="setup.sh second run failed: $OUT12_RERUN"
   elif ! grep -Fq 'USER_CUSTOM_SENTINEL' "${STAGE_DIR}/config.md"; then
-    T11_OK=0
-    T11_ERR="SAFETY FAILURE: setup.sh overwrote existing config.md on re-run!"
-  elif ! printf '%s\n' "$OUT11_RERUN" | grep -Fq '[SKIP] config.md already exists'; then
-    T11_OK=0
-    T11_ERR="Expected [SKIP] notice on second setup.sh run."
+    T12_OK=0
+    T12_ERR="SAFETY FAILURE: setup.sh overwrote existing config.md on re-run!"
+  elif ! printf '%s\n' "$OUT12_RERUN" | grep -Fq '[SKIP] config.md already exists'; then
+    T12_OK=0
+    T12_ERR="Expected [SKIP] notice on second setup.sh run."
   fi
 fi
 
-if [ "$T11_OK" -eq 1 ]; then
-  pass_test "$T11"
+if [ "$T12_OK" -eq 1 ]; then
+  pass_test "$T12"
 else
-  fail_test "$T11" "$T11_ERR"
+  fail_test "$T12" "$T12_ERR"
 fi
 
 printf '\nSUMMARY: %d passed, %d failed\n' "$PASSED" "$FAILED"

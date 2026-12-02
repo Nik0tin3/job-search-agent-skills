@@ -17,15 +17,17 @@ Skills-Radar/*
 *.pdf
 *.docx
 *.html
+*.htm
 !examples/*.html
 
 # Optional Claude Code mirrored skills folder (created by setup --claude)
 .claude/
 
-# Obsidian local workspace state
+# Obsidian local workspace state & plugin secrets/settings
 .obsidian/workspace.json
 .obsidian/workspace-mobile.json
 .obsidian/cache
+.obsidian/plugins/*/data.json
 
 # Secrets, credentials, tokens, and environment files
 .env

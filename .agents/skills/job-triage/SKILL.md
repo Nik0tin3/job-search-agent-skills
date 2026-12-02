@@ -2,12 +2,13 @@
 name: job-triage
 description: >-
   Reads job alert emails from Gmail (using the label in config.md, such as LinkedIn
-  and Indeed alerts), deduplicates against existing notes in Applications/ and an
+  and Indeed alerts) or processes job posting text/URLs pasted directly by the user
+  in local-only mode, deduplicates against existing notes in Applications/ and an
   optional Google Sheet tracker, applies anti-scam and location/schedule filters
-  from config.md, scores each offer 0-100 against Master-Profile.md, creates an
-  Obsidian note for every qualifying offer with YAML frontmatter and [[Technology]]
-  wikilinks for missing skills, and optionally updates Google Sheets. Use when the
-  user asks to scan, import, triage, or score new job offers from Gmail alerts.
+  from config.md, scores each offer 0-100 against Master-Profile.md, creates a
+  Markdown/Obsidian note for every qualifying offer with YAML frontmatter and
+  [[Technology]] wikilinks for missing skills, and optionally updates Google Sheets.
+  Use when the user asks to scan, import, triage, or score new job offers.
 ---
 
 # Job Triage (Gmail Alerts -> Obsidian -> Optional Google Sheets Tracker)
@@ -50,7 +51,7 @@ Always follow every rule in `AGENTS.md` (no fabrication, location/schedule rules
 4. Extract every individual job posting from each email (LinkedIn, Indeed, Glassdoor, Welcome to the Jungle, etc.):
    - `company`, `role`, `portal`, `posting_url`, `location`, `declared_mode`, `posting_date`, and any stated requirements/compensation.
 5. **Deduplicate early:** skip postings already present in `Applications/` or the Google Sheet, and count them for the final summary.
-6. **Verify missing details:** if an email snippet does not reveal the actual work mode, schedule, compensation, or experience requirements, inspect the public job posting via `search_web` (or read-only browser lookup for JS-rendered pages). Never guess unverified facts.
+6. **Verify missing details (SSRF-safe URL check):** if an email snippet does not reveal the actual work mode, schedule, compensation, or experience requirements, inspect the public job posting via `search_web` (or read-only browser lookup for JS-rendered pages). Before opening any URL from an email, validate that it uses **`https://`** and targets a public domain — **reject** `http://`, `file://`, `javascript:`, `localhost`, loopback (`127.0.0.0/8`, `::1`), link-local (`169.254.0.0/16`), and private RFC1918 IP ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`). Never guess unverified facts.
 
 ### 3. Anti-Scam, Location & Schedule Checks
 For every new offer, evaluate and record all applicable Red Flags:
@@ -83,7 +84,7 @@ Compute a transparent, evidence-based score grounded strictly in `Master-Profile
 
 ### 5. Create Obsidian Notes for Qualifying Offers (`score >= min_save_score`)
 For each qualifying offer:
-1. Build a cross-platform safe filename (no `/ \ : * ? " < > |`):
+1. Build a cross-platform safe filename by stripping/replacing `/ \ : * ? " < > |` and rejecting any `..` path-traversal segments in `<Company>` and `<Role>`:
    `Applications/YYYY-MM-DD - <Company> - <Role>.md`
 2. Populate using `Templates/Application-Template.md`:
    - **Complete YAML frontmatter:** `date_detected`, `posting_date`, `company`, `role`, `portal`, `declared_mode`, `actual_mode`, `location`, `distance_km`, `posting_language`, `score`, `red_flags`, `status: To review`, `posting_url`, `cv_file: ""`, `matched_skills`, `missing_skills`, `tags: [application]`.
@@ -92,8 +93,9 @@ For each qualifying offer:
 
 ### 6. Sync Google Sheets Tracker (Optional)
 Run this step only if `sheets_enabled` is `true` and `spreadsheet_id` is configured:
-1. Write a UTF-8 JSON batch payload to a temporary/scratch file for `gsheets mutate batch`.
-2. **Applications tab (`A:J`):** append one row per qualifying offer:
+1. **Formula Injection defense (mandatory):** before writing any untrusted string extracted from emails/postings (`Company`, `Role`, `Portal`, `Actual Work Mode`, `Red Flags`, `Skill`, `Posting URL`) to Google Sheets, neutralize spreadsheet formula triggers: if any text cell starts with `=`, `+`, `-`, `@`, a tab (`\t`), or carriage return (`\r`), prefix it with a leading single quote (`'`) so Google Sheets stores it strictly as literal text.
+2. Write a UTF-8 JSON batch payload to a temporary/scratch file for `gsheets mutate batch`.
+3. **Applications tab (`A:J`):** append one row per qualifying offer:
    ```json
    [
      "YYYY-MM-DD",
@@ -108,8 +110,10 @@ Run this step only if `sheets_enabled` is `true` and `spreadsheet_id` is configu
      ""
    ]
    ```
-3. **Skill-Gap tab (`A:C`):** increment `Request Count` for existing missing skills (updating `Priority`: `High` >= 5, `Medium` 2–4, `Low` 1), or append `[Skill, 1, "Low"]` for new skills.
-4. Execute and verify zero errors:
+4. **Skill-Gap tab (`A:C`):**
+   - For each existing missing skill at row `<R>`, update `B<R>:C<R>` with `[<new_count>, "<High|Medium|Low>"]` (`High`: >= 5, `Medium`: 2–4, `Low`: 1).
+   - For each new missing skill, append `["<Skill>", 1, "Low"]` to `<skill_gap_tab>!A1`.
+5. Execute and verify zero errors:
    ```powershell
    gsheets mutate batch <spreadsheet_id> -f "<scratch_dir>\tracker_update.json"
    ```

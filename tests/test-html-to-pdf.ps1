@@ -1,9 +1,10 @@
 <#
 .SYNOPSIS
-    Automated verification & security test suite for Job Search Agent Skills.
-    Validates html-to-pdf.ps1 (happy path with spaces, 2-page overflow rejection,
-    HTML security blocks, extension validation), PowerShell AST syntax,
-    repository metadata & Markdown links, and security/privacy hygiene.
+    Automated verification & security test suite for Job Search Agent Skills (Windows).
+    Validates html-to-pdf.ps1 (1-page export with spaces & HTTPS links, 2-page overflow,
+    HTML/CSS active & external-resource security blocks, path quote/extension validation),
+    PowerShell AST syntax, repository metadata & local Markdown links, privacy/security
+    hygiene on tracked files, and idempotent setup.ps1 execution.
 #>
 $ErrorActionPreference = "Stop"
 
@@ -35,8 +36,8 @@ function Invoke-TestCase {
 }
 
 try {
-    # Test 1: Valid 1-page CV export with spaces in output path
-    Invoke-TestCase "1. Valid 1-page CV export (output path with spaces)" {
+    # Test 1: Valid 1-page CV export with spaces in output path & clickable HTTPS/mailto links
+    Invoke-TestCase "1. Valid 1-page CV export (spaces in path + clickable HTTPS/mailto links)" {
         $outPdf = Join-Path $tempDir "sample output with spaces.pdf"
         $output = (& $pdfScript -InputHtml $sampleHtml -OutputPdf $outPdf *>&1) | Out-String
         if (-not (Test-Path -LiteralPath $outPdf -PathType Leaf)) {
@@ -112,10 +113,10 @@ try {
         if (-not $blocked) { throw "<iframe> HTML was not blocked." }
     }
 
-    # Test 5: Inline event handler (onerror=) rejected
-    Invoke-TestCase "5. Security block: inline event handler (onerror=) rejected" {
+    # Test 5: Multiline inline event handler rejected (using <div> so it specifically tests on*=)
+    Invoke-TestCase "5. Security block: multiline inline event handler (onerror=) rejected" {
         $badHtml = Join-Path $tempDir "bad-event.html"
-        '<!DOCTYPE html><html><body><img src="x" onerror="alert(1)"><p>Test</p></body></html>' | Set-Content -LiteralPath $badHtml -Encoding UTF8
+        "<!DOCTYPE html><html><body><div`n  id=`"x`"`n  onerror=`"alert(1)`"><p>Test</p></div></body></html>" | Set-Content -LiteralPath $badHtml -Encoding UTF8
         $blocked = $false
         try {
             & $pdfScript -InputHtml $badHtml -OutputPdf (Join-Path $tempDir "blocked3.pdf") | Out-Null
@@ -124,13 +125,15 @@ try {
             if ($_.Exception.Message -match "SECURITY CHECK FAILED") { $blocked = $true }
             else { throw }
         }
-        if (-not $blocked) { throw "Inline onerror= handler was not blocked." }
+        if (-not $blocked) { throw "Multiline inline onerror= handler was not blocked." }
     }
 
-    # Test 6: javascript: URI and <object>/<embed> rejected
-    Invoke-TestCase "6. Security block: javascript: URI and <object>/<embed> rejected" {
+    # Test 6: javascript:/data:/file: URIs and <object>/<embed> rejected
+    Invoke-TestCase "6. Security block: javascript:/data:/file: URIs and <object>/<embed> rejected" {
         $cases = @(
             '<!DOCTYPE html><html><body><a href="javascript:alert(1)">Link</a></body></html>',
+            '<!DOCTYPE html><html><body><a href="data:text/html,<h1>x</h1>">Link</a></body></html>',
+            '<!DOCTYPE html><html><body><a href="file:///etc/passwd">Link</a></body></html>',
             '<!DOCTYPE html><html><body><object data="https://example.com/a.swf"></object></body></html>',
             '<!DOCTYPE html><html><body><embed src="https://example.com/a.pdf"></body></html>'
         )
@@ -151,8 +154,56 @@ try {
         }
     }
 
-    # Test 7: Non-HTML file extension rejected
-    Invoke-TestCase "7. Input validation: non-HTML file extension rejected" {
+    # Test 7: External HTML/CSS resources blocked, while prose 'Data:' + <a href="https://..."> pass
+    Invoke-TestCase "7. Security block: external HTML/CSS resources blocked (HTTPS links & prose allowed)" {
+        $externalPayloads = @(
+            '<!DOCTYPE html><html><body><img src="https://example.com/pixel.png"><p>Test</p></body></html>',
+            '<!DOCTYPE html><html><head><link rel="stylesheet" href="https://example.com/a.css"></head><body><p>Test</p></body></html>',
+            '<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0;url=https://example.com"></head><body><p>Test</p></body></html>',
+            '<!DOCTYPE html><html><body><svg><rect width="10" height="10"/></svg></body></html>',
+            '<!DOCTYPE html><html><head><base href="https://example.com/"></head><body><p>Test</p></body></html>',
+            '<!DOCTYPE html><html><body><form action="https://example.com"><input></form></body></html>',
+            '<!DOCTYPE html><html><head><style>@import url("https://example.com/f.css");</style></head><body><p>Test</p></body></html>',
+            '<!DOCTYPE html><html><head><style>body { background: url(https://example.com/bg.png); }</style></head><body><p>Test</p></body></html>'
+        )
+        $idx = 0
+        foreach ($payload in $externalPayloads) {
+            $idx++
+            $badHtml = Join-Path $tempDir "bad-ext-$idx.html"
+            $payload | Set-Content -LiteralPath $badHtml -Encoding UTF8
+            $blocked = $false
+            try {
+                & $pdfScript -InputHtml $badHtml -OutputPdf (Join-Path $tempDir "blocked-ext-$idx.pdf") | Out-Null
+            }
+            catch {
+                if ($_.Exception.Message -match "SECURITY CHECK FAILED") { $blocked = $true }
+                else { throw }
+            }
+            if (-not $blocked) { throw "External resource payload #$idx was not blocked." }
+        }
+
+        # Verify no false positive on clickable <a href="https://..."> + prose containing 'Data:'
+        $safeHtml = Join-Path $tempDir "safe-links-prose.html"
+        $safePdf = Join-Path $tempDir "safe-links-prose.pdf"
+        @'
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><style>@page { size: A4; margin: 15mm; } body { font-family: Arial, sans-serif; font-size: 10pt; }</style></head>
+<body>
+  <h1>Alex Rivera</h1>
+  <p>Links: <a href="https://github.com/example">GitHub</a> &middot; <a href="https://www.linkedin.com/in/example/">LinkedIn</a> &middot; <a href="mailto:alex@example.com">Email</a></p>
+  <p><strong>Data:</strong> SQL, Algorithms &amp; Data Structures, File: verified resume prose without external fetches or embedded scripts.</p>
+</body>
+</html>
+'@ | Set-Content -LiteralPath $safeHtml -Encoding UTF8
+        $safeOut = (& $pdfScript -InputHtml $safeHtml -OutputPdf $safePdf *>&1) | Out-String
+        if ($safeOut -notmatch "STATUS:\s+OK") {
+            throw "Legitimate HTML with HTTPS links and 'Data:' prose was rejected:`n$safeOut"
+        }
+    }
+
+    # Test 8: Path & extension validation (non-HTML input, non-PDF output, quote injection in OutputPdf)
+    Invoke-TestCase "8. Input & path validation: bad extensions and quote injection rejected" {
         $badExt = Join-Path $tempDir "not-html.txt"
         'plain text' | Set-Content -LiteralPath $badExt -Encoding UTF8
         $rejected = $false
@@ -163,14 +214,37 @@ try {
             if ($_.Exception.Message -match "\.html or \.htm") { $rejected = $true }
             else { throw }
         }
-        if (-not $rejected) { throw "Non-HTML file extension was not rejected." }
+        if (-not $rejected) { throw "Non-HTML input extension was not rejected." }
+
+        $badOutRejected = $false
+        try {
+            & $pdfScript -InputHtml $sampleHtml -OutputPdf (Join-Path $tempDir "wrong-ext.txt") | Out-Null
+        }
+        catch {
+            if ($_.Exception.Message -match "\.pdf extension") { $badOutRejected = $true }
+            else { throw }
+        }
+        if (-not $badOutRejected) { throw "Non-PDF output extension was not rejected." }
+
+        $quoteRejected = $false
+        try {
+            $evilOut = Join-Path $tempDir ('out.pdf" --injected-flag "x.pdf')
+            & $pdfScript -InputHtml $sampleHtml -OutputPdf $evilOut | Out-Null
+        }
+        catch {
+            if ($_.Exception.Message -match "SECURITY CHECK FAILED") { $quoteRejected = $true }
+            else { throw }
+        }
+        if (-not $quoteRejected) { throw "Quote character in OutputPdf was not rejected." }
     }
 
-    # Test 8: PowerShell AST syntax validation across all .ps1 scripts
-    Invoke-TestCase "8. PowerShell syntax / AST check on all .ps1 scripts" {
-        $psScripts = Get-ChildItem -LiteralPath $repoRoot -Recurse -Filter "*.ps1" -File
-        if ($psScripts.Count -lt 2) {
-            throw "Expected at least 2 PowerShell scripts in repository."
+    # Test 9: PowerShell AST syntax validation across all .ps1 scripts
+    Invoke-TestCase "9. PowerShell syntax / AST check on all .ps1 scripts" {
+        $psScripts = Get-ChildItem -LiteralPath $repoRoot -Recurse -Filter "*.ps1" -File | Where-Object {
+            $_.FullName -notmatch "\\(\.git|\.claude)\\"
+        }
+        if ($psScripts.Count -lt 3) {
+            throw "Expected at least 3 PowerShell scripts in repository."
         }
         foreach ($scriptFile in $psScripts) {
             $tokens = $null
@@ -183,8 +257,8 @@ try {
         }
     }
 
-    # Test 9: Repository structure, CLAUDE.md, SKILL.md frontmatter & local Markdown links
-    Invoke-TestCase "9. Repo structure, CLAUDE.md, SKILL.md frontmatter & local links" {
+    # Test 10: Repository structure, LF on .sh, CLAUDE.md, SKILL.md frontmatter & local Markdown links
+    Invoke-TestCase "10. Repo structure, LF on .sh, CLAUDE.md, SKILL.md frontmatter & local links" {
         $requiredFiles = @(
             "README.md",
             "AGENTS.md",
@@ -215,7 +289,9 @@ try {
         }
 
         # Enforce Unix LF line endings (no CRLF) on all .sh scripts for macOS/Linux compatibility
-        $shScripts = Get-ChildItem -LiteralPath $repoRoot -Recurse -Filter "*.sh" -File
+        $shScripts = Get-ChildItem -LiteralPath $repoRoot -Recurse -Filter "*.sh" -File | Where-Object {
+            $_.FullName -notmatch "\\(\.git|\.claude)\\"
+        }
         foreach ($shFile in $shScripts) {
             $bytes = [System.IO.File]::ReadAllBytes($shFile.FullName)
             if ($bytes -contains 13) {
@@ -265,22 +341,32 @@ try {
         }
     }
 
-    # Test 10: Security & privacy hygiene (.gitignore, CI permissions, zero secrets/placeholders)
-    Invoke-TestCase "10. Security & privacy hygiene (.gitignore, CI permissions, zero secrets)" {
-        $gitignore = Get-Content -LiteralPath (Join-Path $repoRoot ".gitignore") -Raw -Encoding UTF8
+    # Test 11: Security & privacy hygiene (line-anchored .gitignore, CI permissions, sandbox & tracked-files secret scan)
+    Invoke-TestCase "11. Security & privacy hygiene (.gitignore, CI permissions, sandbox & tracked files)" {
+        $gitignoreLines = (Get-Content -LiteralPath (Join-Path $repoRoot ".gitignore") -Encoding UTF8) | ForEach-Object { $_.Trim() }
         $requiredIgnores = @(
             "config.md", "Master-Profile.md", "Pre-Screening-Answers.md",
-            ".claude/", "*.pdf", ".env", "*.key", "*.pem", "*credentials*.json", "*token*.json"
+            ".claude/", "*.pdf", "*.html", "*.htm", ".obsidian/plugins/*/data.json",
+            ".env", "*.key", "*.pem", "*credentials*.json", "*token*.json"
         )
         foreach ($rule in $requiredIgnores) {
-            if ($gitignore -notmatch [regex]::Escape($rule)) {
-                throw "Missing mandatory privacy/security pattern '$rule' in .gitignore"
+            if ($gitignoreLines -notcontains $rule) {
+                throw "Missing exact line '$rule' in .gitignore"
             }
         }
 
         $ciYaml = Get-Content -LiteralPath (Join-Path $repoRoot ".github\workflows\ci.yml") -Raw -Encoding UTF8
         if ($ciYaml -notmatch "(?s)permissions:\s*\r?\n\s+contents:\s+read") {
             throw "ci.yml must explicitly enforce least-privilege 'permissions: contents: read'."
+        }
+
+        # Ensure neither PDF script disables Chromium's sandbox
+        $noSb = "--no-" + "sandbox"
+        foreach ($scRel in @(".agents\skills\tailor-cv\scripts\html-to-pdf.ps1", ".agents\skills\tailor-cv\scripts\html-to-pdf.sh")) {
+            $scRaw = Get-Content -LiteralPath (Join-Path $repoRoot $scRel) -Raw -Encoding UTF8
+            if ($scRaw.Contains($noSb)) {
+                throw "Disallowed sandbox-disable flag found in $scRel"
+            }
         }
 
         $secretPatterns = @(
@@ -293,22 +379,44 @@ try {
             ("<Nik" + "0tin3>"),
             ("\[Your " + "Name\]")
         )
-        $textFiles = Get-ChildItem -LiteralPath $repoRoot -Recurse -Force -File | Where-Object {
-            $_.Extension -notin @(".png", ".jpg", ".jpeg", ".pdf", ".webp")
+
+        # Scan ONLY tracked repository files when inside a Git repo (avoids .git/ and local gitignored files)
+        $filesToScan = @()
+        if ((Get-Command git -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath (Join-Path $repoRoot ".git"))) {
+            $tracked = & git -C $repoRoot ls-files
+            foreach ($relPath in $tracked) {
+                if (-not $relPath) { continue }
+                $fullPath = Join-Path $repoRoot ($relPath -replace '/', '\')
+                if (Test-Path -LiteralPath $fullPath -PathType Leaf) {
+                    $ext = [System.IO.Path]::GetExtension($fullPath).ToLowerInvariant()
+                    if ($ext -notin @(".png", ".jpg", ".jpeg", ".pdf", ".webp")) {
+                        $filesToScan += $fullPath
+                    }
+                }
+            }
         }
-        foreach ($tf in $textFiles) {
-            $txt = Get-Content -LiteralPath $tf.FullName -Raw -ErrorAction SilentlyContinue
+        else {
+            $filesToScan = (Get-ChildItem -LiteralPath $repoRoot -Recurse -Force -File | Where-Object {
+                $_.FullName -notmatch "\\(\.git|\.claude|\.obsidian|Applications|Companies|Generated-CVs|Skills-Radar)\\" -and
+                $_.Name -notin @("config.md", "Master-Profile.md", "Pre-Screening-Answers.md") -and
+                $_.Name -notlike ".env*" -and
+                $_.Extension -notin @(".png", ".jpg", ".jpeg", ".pdf", ".webp")
+            }) | ForEach-Object { $_.FullName }
+        }
+
+        foreach ($tfPath in $filesToScan) {
+            $txt = Get-Content -LiteralPath $tfPath -Raw -ErrorAction SilentlyContinue
             if (-not $txt) { continue }
             foreach ($pat in $secretPatterns) {
                 if ($txt -match $pat) {
-                    throw "Disallowed secret/placeholder pattern '$pat' matched in $($tf.FullName)"
+                    throw "Disallowed secret/placeholder pattern '$pat' matched in $tfPath"
                 }
             }
         }
     }
 
-    # Test 11: One-command Windows installer (setup.ps1 -Claude) end-to-end & idempotency
-    Invoke-TestCase "11. One-command installer (setup.ps1 -Claude) & non-overwrite safety" {
+    # Test 12: One-command Windows installer (setup.ps1 -Claude) end-to-end & non-overwrite safety
+    Invoke-TestCase "12. One-command installer (setup.ps1 -Claude) & non-overwrite safety" {
         $stageDir = Join-Path $tempDir "setup-stage"
         New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
         foreach ($item in @("setup.ps1", "config.example.md", "Master-Profile.example.md", "Pre-Screening-Answers.example.md")) {

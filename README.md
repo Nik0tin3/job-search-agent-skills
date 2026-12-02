@@ -180,8 +180,8 @@ job-search-agent-skills/
 │   └── assets/
 │       └── sample-cv-preview.png       # Rendered preview of `examples/sample-cv.html`
 ├── tests/
-│   ├── test-html-to-pdf.ps1            # Automated Windows end-to-end, installer & security test suite (11 checks)
-│   └── test-html-to-pdf.sh             # Automated macOS & Linux end-to-end, installer & security test suite (11 checks)
+│   ├── test-html-to-pdf.ps1            # Automated Windows end-to-end, installer & security test suite (12 checks)
+│   └── test-html-to-pdf.sh             # Automated macOS & Linux end-to-end, installer & security test suite (12 checks)
 ├── Applications/                       # Qualifying job notes (gitignored)
 ├── Companies/                          # Company research cards (gitignored)
 ├── Generated-CVs/                      # Tailored 1-page PDFs (gitignored)
@@ -199,7 +199,7 @@ job-search-agent-skills/
   - **ATS Verifier:** either **Poppler** (`pdfinfo` + `pdftotext`) or Python with **PyMuPDF** (`pip install pymupdf`) / **pypdf** (`pip install pypdf`).
 - **Optional Integrations:** `gmail` / `gsheets` CLIs (Antigravity) or equivalent MCP servers (Claude Code / Cursor — see [docs/setup-integrations.md](docs/setup-integrations.md)); **Obsidian** *(optional)* for Graph View.
 
-Run the full automated verification suite (**11 checks**: 1-page PDF with spaces, 2-page overflow rejection, `<script>` / `<iframe>` / `onerror=` / `javascript:` / `<object>` security blocks, extension validation, script syntax, metadata/links, `.gitignore`/CI/secret hygiene, and idempotent `setup` installer verification):
+Run the full automated verification suite (**12 checks**: 1-page PDF with spaces & clickable HTTPS links, 2-page overflow rejection, `<script>` / `<iframe>` / multiline `onerror=` / `javascript:` / `data:` / `file:` / `<object>` / external HTML & CSS resource blocks, path quote & extension validation, script syntax & LF endings, metadata & local links, `.gitignore`/CI/sandbox/tracked-file hygiene, and idempotent `setup` installer verification):
 
 **Windows (PowerShell):**
 ```powershell
@@ -219,7 +219,7 @@ See [SECURITY.md](SECURITY.md) for the full security policy and vulnerability re
 
 - **No credentials in the vault:** Auth tokens are managed exclusively by your host's plugin or MCP server OAuth layer outside this repository, never written to disk here.
 - **Idempotent setup:** `setup.ps1` and `setup.sh` never overwrite existing `config.md`, `Master-Profile.md`, or `Pre-Screening-Answers.md` files and never make outbound network calls or install packages behind your back.
-- **Static HTML enforcement:** Both `html-to-pdf.ps1` (Windows) and `html-to-pdf.sh` (macOS/Linux) reject any HTML containing `<script>`, `<iframe>`, `<object>`, `<embed>`, `javascript:` URIs, or inline `on*=` event handlers before launching headless Chrome/Chromium/Edge, use a fresh temporary browser profile cleaned up automatically on exit, and keep Chromium's sandbox enabled (never `--no-sandbox`).
+- **Static HTML & path enforcement:** Both `html-to-pdf.ps1` (Windows) and `html-to-pdf.sh` (macOS/Linux) reject quotes/control characters in paths, enforce `.pdf` output, block active/embedded/external-resource HTML & CSS (`<script>`, `<iframe>`, `<img>`, `<link>`, `<svg>`, `<meta http-equiv>`, `on*=`, `src=`, `javascript:`/`data:`/`file:` URIs, CSS `@import`, CSS `url()`) while keeping clickable `<a href="https://...">` links, isolate rendering in a fresh temporary profile cleaned up on exit, and keep Chromium's sandbox enabled (never `--no-sandbox`).
 - **Known limitations:**
   - Headless Chromium cannot nest its sandbox inside restricted Windows AppContainer sandboxes; run `html-to-pdf.ps1` from a normal Windows PowerShell session or with host execution enabled.
   - Some job portals block automated scraping or require login; in those cases, copy/paste the posting text or log in manually in the browser.

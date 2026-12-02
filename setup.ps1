@@ -3,10 +3,12 @@
     One-command Windows setup for Job Search Agent Skills.
     Safely creates local personal files from templates (never overwrites existing ones),
     checks prerequisites (Chrome/Edge, Poppler or Python pypdf/pymupdf), optionally sets up
-    .claude/skills for Claude Code, and runs a 1-page ATS PDF smoke test.
+    .claude/skills for Claude Code (via Directory Junction with Copy fallback), and runs a
+    1-page ATS PDF smoke test.
 
 .PARAMETER Claude
-    Copy .agents/skills into .claude/skills for Claude Code slash-command discovery.
+    Link .agents/skills into .claude/skills (via Directory Junction, falling back to Copy)
+    for Claude Code slash-command discovery.
 
 .PARAMETER SkipTest
     Skip the sample PDF export smoke test at the end of setup.
@@ -56,7 +58,7 @@ foreach ($folder in @("Applications", "Companies", "Generated-CVs", "Skills-Rada
     }
 }
 
-# 2. Optional Claude Code .claude/skills mirror
+# 2. Optional Claude Code .claude/skills link (Directory Junction preferred, Copy fallback)
 Write-Host ""
 Write-Host "[2/4] Agent workspace setup..."
 if ($Claude) {
@@ -70,8 +72,14 @@ if ($Claude) {
         Write-Host "  [SKIP] .claude\skills already exists."
     }
     else {
-        Copy-Item -LiteralPath $skillsSrc -Destination $claudeSkills -Recurse
-        Write-Host "  [OK]   Mirrored .agents\skills -> .claude\skills (for Claude Code)"
+        try {
+            New-Item -ItemType Junction -Path $claudeSkills -Target $skillsSrc | Out-Null
+            Write-Host "  [OK]   Linked .claude\skills -> .agents\skills via Junction (live-synced for Claude Code)"
+        }
+        catch {
+            Copy-Item -LiteralPath $skillsSrc -Destination $claudeSkills -Recurse
+            Write-Host "  [OK]   Copied .agents\skills -> .claude\skills (for Claude Code; Junction unavailable)"
+        }
     }
 }
 else {
@@ -84,15 +92,23 @@ Write-Host ""
 Write-Host "[3/4] Checking prerequisites..."
 $readyForPdf = $true
 
-# Browser check
+# Browser check (guard empty LOCALAPPDATA)
 $browserCandidates = @(
     "C:\Program Files\Google\Chrome\Application\chrome.exe",
     "C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-    (Join-Path $env:LOCALAPPDATA "Google\Chrome\Application\chrome.exe"),
     "C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-    "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-    (Join-Path $env:LOCALAPPDATA "Microsoft\Edge\Application\msedge.exe")
+    "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 )
+if ($env:LOCALAPPDATA) {
+    $browserCandidates = @(
+        "C:\Program Files\Google\Chrome\Application\chrome.exe",
+        "C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        (Join-Path $env:LOCALAPPDATA "Google\Chrome\Application\chrome.exe"),
+        "C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        (Join-Path $env:LOCALAPPDATA "Microsoft\Edge\Application\msedge.exe")
+    )
+}
 $browser = $browserCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
 if (-not $browser) {
     foreach ($cmdName in @("chrome", "msedge")) {
@@ -108,30 +124,31 @@ else {
     $readyForPdf = $false
 }
 
-# PDF verifier check (Poppler or Python fitz/pypdf/PyPDF2)
+# PDF verifier check (Poppler or Python fitz/pypdf/PyPDF2 — skip WindowsApps stub & try all candidates)
 $hasVerifier = $false
 if ((Get-Command pdfinfo -ErrorAction SilentlyContinue) -and (Get-Command pdftotext -ErrorAction SilentlyContinue)) {
     Write-Host "  [OK]   ATS PDF verifier found: Poppler (pdfinfo + pdftotext)"
     $hasVerifier = $true
 }
 else {
-    $pyCmd = $null
-    foreach ($candidate in @("python", "py")) {
-        if (Get-Command $candidate -ErrorAction SilentlyContinue) { $pyCmd = $candidate; break }
-    }
-    if ($pyCmd) {
-        $prevEap = $ErrorActionPreference
-        try {
-            $ErrorActionPreference = "Continue"
-            $pyMod = (& $pyCmd -c "import importlib.util as u; print(next((m for m in ('fitz','pypdf','PyPDF2') if u.find_spec(m)), 'NONE'))" 2>$null | Out-String).Trim()
+    $prevEap = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        foreach ($candidate in @("python", "py", "python3")) {
+            $cmdObj = Get-Command $candidate -ErrorAction SilentlyContinue
+            if (-not $cmdObj -or -not $cmdObj.Source) { continue }
+            if ($cmdObj.Source -like "*\WindowsApps\python*.exe") { continue }
+
+            $pyMod = (& $cmdObj.Source -c "import importlib.util as u; print(next((m for m in ('fitz','pypdf','PyPDF2') if u.find_spec(m)), 'NONE'))" 2>$null | Out-String).Trim()
             if ($pyMod -and $pyMod -ne "NONE") {
-                Write-Host "  [OK]   ATS PDF verifier found: Python ($pyMod)"
+                Write-Host "  [OK]   ATS PDF verifier found: Python ($pyMod via $candidate)"
                 $hasVerifier = $true
+                break
             }
         }
-        finally {
-            $ErrorActionPreference = $prevEap
-        }
+    }
+    finally {
+        $ErrorActionPreference = $prevEap
     }
 }
 if (-not $hasVerifier) {

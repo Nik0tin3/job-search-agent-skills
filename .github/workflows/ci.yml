@@ -33,14 +33,17 @@ jobs:
           $tracked = git ls-files
           $forbidden = $tracked | Where-Object {
             $_ -match '^(config|Master-Profile|Pre-Screening-Answers)\.md$' -or
-            $_ -match '\.pdf$' -or
+            $_ -match '(^|/)\.env(\.|$)' -or
+            $_ -match '^\.claude/' -or
+            $_ -match '\.(pdf|htm)$' -or
+            ($_ -match '\.html$' -and $_ -notmatch '^examples/') -or
             $_ -match '^(Applications|Companies|Generated-CVs|Skills-Radar)/(?!\.gitkeep$)'
           }
           if ($forbidden) {
             Write-Error "Personal or generated files must not be tracked in Git:`n$($forbidden -join "`n")"
             exit 1
           }
-          Write-Host "OK: No personal files or PDFs are tracked in Git."
+          Write-Host "OK: No personal files, secrets, or generated outputs are tracked in Git."
 
       - name: Lint PowerShell scripts with PSScriptAnalyzer (Error severity)
         shell: pwsh
@@ -75,14 +78,14 @@ jobs:
 
       - name: Verify Chromium/Chrome browser availability
         run: |
-          if command -v google-chrome >/dev/null 2>&1; then
-            google-chrome --version
-          elif command -v chromium-browser >/dev/null 2>&1; then
-            chromium-browser --version
-          else
-            sudo apt-get install -y --no-install-recommends chromium-browser
-            chromium-browser --version
-          fi
+          for cmd in google-chrome google-chrome-stable chromium chromium-browser; do
+            if command -v "$cmd" >/dev/null 2>&1; then
+              "$cmd" --version
+              exit 0
+            fi
+          done
+          echo "ERROR: No supported Chrome/Chromium binary found on runner." >&2
+          exit 1
 
       - name: Lint POSIX shell scripts with ShellCheck
         run: |
