@@ -1,0 +1,20 @@
+# Enforce consistent line endings across Windows, macOS, and Linux
+* text=auto
+
+# Shell scripts and Python scripts must always use Unix LF so macOS/Linux execute them cleanly
+*.sh text eol=lf
+*.py text eol=lf
+
+# PowerShell scripts, Markdown, YAML, HTML, JSON, and systemd/cron examples
+*.ps1 text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.service text eol=lf
+*.timer text eol=lf
+*.example text eol=lf
+
+# Binary assets
+*.png binary
+*.pdf binary

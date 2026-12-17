@@ -1,0 +1,154 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-windows:
+    name: Validate Skills, Pre-Collector, Security & PDF Export (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python & install pypdf + ruff
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install pypdf and ruff
+        shell: pwsh
+        run: python -m pip install --upgrade pypdf ruff
+
+      - name: Check no personal files, runtime state, or PDFs are tracked in Git
+        shell: pwsh
+        run: |
+          $tracked = git ls-files
+          $forbidden = $tracked | Where-Object {
+            $_ -match '^(config|Master-Profile|Pre-Screening-Answers)\.md$' -or
+            $_ -match '(^|/)\.env(\.|$)' -or
+            $_ -match '^\.claude/' -or
+            $_ -match '^\.agents/state/' -or
+            $_ -match '\.(pdf|htm|rtf|log)$' -or
+            ($_ -match '\.html$' -and $_ -notmatch '^examples/') -or
+            $_ -match '^(Applications|Companies|Generated-CVs|Skills-Radar)/(?!\.gitkeep$)'
+          }
+          if ($forbidden) {
+            Write-Error "Personal, runtime state, or generated files must not be tracked in Git:`n$($forbidden -join "`n")"
+            exit 1
+          }
+          Write-Host "OK: No personal files, runtime state, secrets, or generated outputs are tracked in Git."
+
+      - name: Lint Python scripts with Ruff
+        shell: pwsh
+        run: ruff check --target-version py310 .agents/scripts/pre-collect.py tests/test-pre-collector.py
+
+      - name: Lint all PowerShell scripts with PSScriptAnalyzer (Error severity)
+        shell: pwsh
+        run: |
+          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force -ErrorAction Stop
+          $issues = @(
+            "setup.ps1",
+            ".agents/scripts/pre-collect.ps1",
+            ".agents/scripts/rtf-to-pdf.ps1",
+            ".agents/skills/tailor-cv/scripts/html-to-pdf.ps1",
+            "tests/test-html-to-pdf.ps1"
+          ) | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Severity Error }
+          if ($issues) {
+            $issues | Format-Table -AutoSize
+            exit 1
+          }
+          Write-Host "OK: Zero PSScriptAnalyzer errors."
+
+      - name: Run automated Windows PDF export, security & repo test suite
+        shell: pwsh
+        run: ./tests/test-html-to-pdf.ps1
+
+      - name: Run Python pre-collector unit & E2E test suite
+        shell: pwsh
+        run: python -m unittest -v tests/test-pre-collector.py
+
+  validate-linux:
+    name: Validate Shell, Python Pre-Collector, Security & PDF Export (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install poppler-utils, shellcheck, and ruff
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils shellcheck
+          python3 -m pip install --upgrade ruff
+
+      - name: Verify Chromium/Chrome browser availability
+        run: |
+          for cmd in google-chrome google-chrome-stable chromium chromium-browser; do
+            if command -v "$cmd" >/dev/null 2>&1; then
+              "$cmd" --version
+              exit 0
+            fi
+          done
+          echo "ERROR: No supported Chrome/Chromium binary found on runner." >&2
+          exit 1
+
+      - name: Lint Python scripts with Ruff
+        run: ruff check --target-version py310 .agents/scripts/pre-collect.py tests/test-pre-collector.py
+
+      - name: Lint all POSIX shell scripts with ShellCheck
+        run: |
+          shellcheck -s sh \
+            setup.sh \
+            .agents/scripts/pre-collect.sh \
+            .agents/scripts/rtf-to-pdf.sh \
+            .agents/skills/tailor-cv/scripts/html-to-pdf.sh \
+            automation/run-daily-claude.sh \
+            automation/notify-alert.sh \
+            tests/test-html-to-pdf.sh
+
+      - name: Run automated Linux POSIX sh PDF export, security & repo test suite
+        run: sh ./tests/test-html-to-pdf.sh
+
+      - name: Run Python pre-collector, IMAP mock & Linux automation unit/E2E test suite
+        run: python3 -m unittest -v tests/test-pre-collector.py
+
+  validate-macos:
+    name: Validate Shell, Python Pre-Collector & PDF Export (macOS)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python & install pypdf + ruff
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install pypdf and ruff
+        run: python3 -m pip install --upgrade pypdf ruff
+
+      - name: Verify browser availability on macOS
+        run: |
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version
+
+      - name: Lint Python scripts with Ruff
+        run: ruff check --target-version py310 .agents/scripts/pre-collect.py tests/test-pre-collector.py
+
+      - name: Run automated macOS POSIX sh PDF export, security & repo test suite
+        run: sh ./tests/test-html-to-pdf.sh
+
+      - name: Run Python pre-collector & automation unit/E2E test suite
+        run: python3 -m unittest -v tests/test-pre-collector.py

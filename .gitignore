@@ -1,0 +1,53 @@
+# Local config and profile files (copied from *.example.md)
+config.md
+Master-Profile.md
+Pre-Screening-Answers.md
+
+# Personal job search data (keep folder structure via .gitkeep)
+Applications/*
+!Applications/.gitkeep
+Companies/*
+!Companies/.gitkeep
+Generated-CVs/*
+!Generated-CVs/.gitkeep
+Skills-Radar/*
+!Skills-Radar/.gitkeep
+
+# Runtime state & pre-collector cache (stores only email IDs + timestamps locally)
+.agents/state/
+
+# Personal documents, transcripts & intermediate build outputs
+*.pdf
+*.docx
+*.rtf
+*.html
+*.htm
+!examples/*.html
+
+# Optional Claude Code mirrored skills folder (created by setup --claude)
+.claude/
+
+# Obsidian local workspace state & plugin secrets/settings
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+.obsidian/plugins/*/data.json
+
+# Secrets, credentials, tokens, logs, and environment files
+.env
+.env.*
+*.key
+*.pem
+*.log
+*credentials*.json
+*token*.json
+*secret*
+
+# OS & editor metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.tmp
+__pycache__/
+*.pyc

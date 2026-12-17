@@ -1,0 +1,6 @@
+# Daily 19:00 crontab example. Install with: crontab -e
+# Replace <PATH_TO_REPO> with your local repo path (e.g. /home/alice/job-search-agent-skills).
+# Ensure PATH includes your claude CLI and python3 locations.
+
+PATH=/usr/local/bin:/usr/bin:/bin
+0 19 * * * /bin/sh <PATH_TO_REPO>/automation/run-daily-claude.sh

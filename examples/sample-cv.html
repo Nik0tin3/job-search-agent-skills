@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Jordan Taylor - Resume</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 13mm 15mm;
+    }
+    @media screen {
+      body {
+        padding: 34px 44px;
+      }
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
+      font-size: 10pt;
+      line-height: 1.38;
+      color: #1f2937;
+      background: #ffffff;
+    }
+    header {
+      margin-bottom: 11pt;
+      border-bottom: 1.5pt solid #1B365D;
+      padding-bottom: 7pt;
+    }
+    h1 {
+      font-size: 18.5pt;
+      color: #1B365D;
+      letter-spacing: 0.2pt;
+      margin-bottom: 3pt;
+    }
+    .contact {
+      font-size: 8.6pt;
+      color: #374151;
+    }
+    a {
+      color: #1B365D;
+      text-decoration: none;
+    }
+    section {
+      margin-bottom: 10pt;
+    }
+    h2 {
+      font-size: 10.2pt;
+      text-transform: uppercase;
+      letter-spacing: 0.7pt;
+      color: #1B365D;
+      border-bottom: 0.75pt solid #cbd5e1;
+      padding-bottom: 2pt;
+      margin-bottom: 5.5pt;
+    }
+    .entry {
+      margin-bottom: 6.5pt;
+    }
+    .item-header {
+      display: flex;
+      justify-content: space-between;
+      font-weight: 600;
+      margin-bottom: 2pt;
+    }
+    .muted {
+      color: #4b5563;
+      font-weight: 400;
+    }
+    p {
+      margin-bottom: 4pt;
+    }
+    ul {
+      padding-left: 15pt;
+    }
+    li {
+      margin-bottom: 2.5pt;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Jordan Taylor</h1>
+    <div class="contact">
+      Portland, OR &middot;
+      <a href="mailto:jordan.taylor@example.com">jordan.taylor@example.com</a> &middot;
+      +1 503 555 0142 &middot;
+      <a href="https://www.linkedin.com/in/jordan-taylor-example/">linkedin.com/in/jordan-taylor-example</a> &middot;
+      <a href="https://github.com/jordan-taylor-example">github.com/jordan-taylor-example</a>
+    </div>
+  </header>
+
+  <section>
+    <h2>Summary</h2>
+    <p>
+      Junior backend developer with a B.S. in Computer Science and experience building Python and Go HTTP services
+      backed by PostgreSQL. Focused on clean REST API design, database indexing, automated testing, and reliable
+      Linux deployments.
+    </p>
+  </section>
+
+  <section>
+    <h2>Technical Skills</h2>
+    <ul>
+      <li><strong>Languages:</strong> Python, Go, SQL, Bash</li>
+      <li><strong>Backend &amp; Data:</strong> FastAPI, PostgreSQL, Redis, REST APIs, pytest</li>
+      <li><strong>Tooling:</strong> Git, Docker, Linux, GitHub Actions</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Experience</h2>
+    <div class="entry">
+      <div class="item-header">
+        <span>Software Engineering Intern, Harborline Logistics</span>
+        <span class="muted">Jun 2024 - Aug 2024</span>
+      </div>
+      <ul>
+        <li>Built internal Python/FastAPI endpoints for shipment status tracking and warehouse dispatch queries.</li>
+        <li>Authored PostgreSQL schema migrations and added pytest integration tests covering webhook edge cases.</li>
+        <li>Improved daily dispatch report query times by adding composite indexes on shipment timestamps.</li>
+      </ul>
+    </div>
+    <div class="entry">
+      <div class="item-header">
+        <span>Campus IT Support Assistant, Midwest State University</span>
+        <span class="muted">Sep 2023 - May 2025</span>
+      </div>
+      <ul>
+        <li>Maintained Linux computer lab workstations and automated user provisioning with Bash and Python scripts.</li>
+        <li>Wrote concise troubleshooting runbooks for recurring network and authentication support tickets.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>Projects</h2>
+    <div class="entry">
+      <div class="item-header">
+        <span>LogPulse (Python, PostgreSQL, Docker)</span>
+        <span class="muted">Personal Project</span>
+      </div>
+      <ul>
+        <li>Built a CLI log ingestion utility that loads structured JSON application logs into PostgreSQL and reports filterable p50/p95 endpoint latencies.</li>
+      </ul>
+    </div>
+    <div class="entry">
+      <div class="item-header">
+        <span>URLShort (Go, Redis, REST)</span>
+        <span class="muted">Personal Project</span>
+      </div>
+      <ul>
+        <li>Implemented a lightweight HTTP URL shortener with token-bucket rate limiting, OpenAPI specification, and unit test suite.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>Education</h2>
+    <div class="item-header">
+      <span>Midwest State University, B.S. in Computer Science</span>
+      <span class="muted">May 2025</span>
+    </div>
+    <p>Coursework: Operating Systems, Database Systems, Computer Networks, Software Engineering.</p>
+  </section>
+</body>
+</html>

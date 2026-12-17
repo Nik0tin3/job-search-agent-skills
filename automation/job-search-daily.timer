@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Job Search Agent Skills daily at 19:00 (with missed-run catch-up)
+
+[Timer]
+OnCalendar=*-*-* 19:00:00
+RandomizedDelaySec=120
+Persistent=true
+Unit=job-search-daily.service
+
+[Install]
+WantedBy=timers.target

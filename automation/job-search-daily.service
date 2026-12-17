@@ -1,0 +1,15 @@
+[Unit]
+Description=Job Search Agent Skills daily 19:00 headless Claude Code run
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Adjust WorkingDirectory and ExecStart if your clone lives elsewhere
+WorkingDirectory=%h/job-search-agent-skills
+ExecStart=/bin/sh %h/job-search-agent-skills/automation/run-daily-claude.sh
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target
